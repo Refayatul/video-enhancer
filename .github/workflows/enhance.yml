@@ -30,8 +30,9 @@ jobs:
           curl -L -o RealESRGAN_x4plus.pth \
             https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth
 
-      - name: Install dependencies
+      - name: Install ffmpeg and Python dependencies
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install --no-cache-dir spandrel opencv-python-headless numpy
 
@@ -65,6 +66,7 @@ jobs:
 
       - name: Concatenate chunks and mux original audio
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           for i in $(seq 0 19); do
             if [ -f "chunk_${i}.mp4" ]; then
               echo "file 'chunk_${i}.mp4'" >> list.txt
