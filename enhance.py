@@ -2,6 +2,7 @@
 """AI video super-resolution and detail enhancement pipeline for chunked execution."""
 
 import argparse
+import json
 import math
 import subprocess
 import sys
@@ -13,19 +14,20 @@ import torch
 
 
 def get_video_info(input_path: str) -> tuple[int, float]:
-    """Return (total_frames, effective_fps) using ffprobe."""
+    """Return (total_frames, effective_fps) using ffprobe JSON output."""
     cmd = [
         "ffprobe",
         "-v", "error",
         "-select_streams", "v:0",
         "-count_packets",
         "-show_entries", "stream=nb_read_packets,duration",
-        "-of", "csv=p=0",
+        "-of", "json",
         input_path,
     ]
-    out = subprocess.check_output(cmd, text=True).strip().split(",")
-    total_frames = int(out[0])
-    duration = float(out[1])
+    data = json.loads(subprocess.check_output(cmd, text=True))
+    stream = data["streams"][0]
+    total_frames = int(stream["nb_read_packets"])
+    duration = float(stream["duration"])
     return total_frames, total_frames / duration
 
 
