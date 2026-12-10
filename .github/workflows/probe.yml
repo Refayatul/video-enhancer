@@ -1,0 +1,75 @@
+name: Benchmark Recipes & Align Quran Audio
+
+on:
+  workflow_dispatch:
+
+jobs:
+  align_audio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ffmpeg & faster-whisper
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --no-cache-dir faster-whisper
+      - name: Transcribe and align Surah 29:45-59
+        run: |
+          python align_quran.py --input input.mp4 --output alignment.json
+      - name: Upload alignment artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quran-alignment
+          path: alignment.json
+          retention-days: 3
+
+  bench:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - recipe: filmic
+            url: ""
+            file: ""
+          - recipe: nomos2x_blend
+            url: "https://huggingface.co/Phips/2xNomosUni_compact_multijpg_ldl/resolve/main/2xNomosUni_compact_multijpg_ldl.safetensors"
+            file: "2xNomosUni_compact_multijpg_ldl.safetensors"
+          - recipe: general4x_blend
+            url: "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth"
+            file: "realesr-general-x4v3.pth"
+          - recipe: realesrnet_psnr
+            url: "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.1/RealESRNet_x4plus.pth"
+            file: "RealESRNet_x4plus.pth"
+          - recipe: swinir_psnr
+            url: "https://github.com/JingyunLiang/SwinIR/releases/download/v0.0/003_realSR_BSRGAN_DFO_s64w8_SwinIR-M_x4_PSNR.pth"
+            file: "003_realSR_BSRGAN_DFO_s64w8_SwinIR-M_x4_PSNR.pth"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --no-cache-dir opencv-python-headless numpy
+          if [ -n "${{ matrix.url }}" ]; then
+            pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+            pip install --no-cache-dir spandrel
+            curl -L -o "${{ matrix.file }}" "${{ matrix.url }}"
+          fi
+      - name: Run 3-frame benchmark (${{ matrix.recipe }})
+        run: |
+          python probe_bench.py \
+            --input input.mp4 \
+            --recipe "${{ matrix.recipe }}" \
+            --model "${{ matrix.file }}" \
+            --out-dir "bench_${{ matrix.recipe }}"
+      - name: Upload preview frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.recipe }}
+          path: "bench_${{ matrix.recipe }}/*.png"
+          retention-days: 3
