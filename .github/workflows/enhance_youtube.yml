@@ -1,0 +1,94 @@
+name: Render 2K YouTube Quran Master
+
+on:
+  workflow_dispatch:
+
+jobs:
+  upscale:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache model weights
+        id: cache-model
+        uses: actions/cache@v4
+        with:
+          path: 2xNomosUni_compact_multijpg_ldl.safetensors
+          key: nomos2x-compact-ldl-v1
+
+      - name: Download 2xNomosUni weights
+        if: steps.cache-model.outputs.cache-hit != 'true'
+        run: |
+          curl -L -o 2xNomosUni_compact_multijpg_ldl.safetensors \
+            https://huggingface.co/Phips/2xNomosUni_compact_multijpg_ldl/resolve/main/2xNomosUni_compact_multijpg_ldl.safetensors
+
+      - name: Install system deps, Amiri Quran font, and Python packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core libcairo2-dev libgirepository1.0-dev gir1.2-pango-1.0 gir1.2-pangocairo-1.0 pkg-config
+          mkdir -p ~/.local/share/fonts
+          cp fonts/AmiriQuran-Regular.ttf ~/.local/share/fonts/
+          fc-cache -f ~/.local/share/fonts
+          pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-cache-dir spandrel opencv-python-headless numpy pillow pycairo PyGObject==3.50.0
+
+      - name: Render 2K Quran chunk ${{ matrix.chunk }}
+        run: |
+          python enhance_youtube.py \
+            --input input.mp4 \
+            --chunk-id ${{ matrix.chunk }} \
+            --num-chunks 30 \
+            --model 2xNomosUni_compact_multijpg_ldl.safetensors \
+            --output chunk_${{ matrix.chunk }}.mp4
+
+      - name: Upload chunk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yt-chunk-${{ matrix.chunk }}
+          path: chunk_${{ matrix.chunk }}.mp4
+          retention-days: 2
+
+  merge:
+    needs: upscale
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all chunk artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: yt-chunk-*
+          merge-multiple: true
+
+      - name: Concatenate chunks and master for YouTube 2K
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          for i in $(seq 0 29); do
+            if [ ! -f "chunk_${i}.mp4" ]; then
+              echo "Missing chunk_${i}.mp4!"
+              exit 1
+            fi
+            echo "file 'chunk_${i}.mp4'" >> list.txt
+          done
+          ffmpeg -y -f concat -safe 0 -i list.txt -i input.mp4 \
+            -map 0:v:0 -map 1:a:0 \
+            -c:v libx264 -crf 15 -preset faster -profile:v high -level 5.1 \
+            -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+            -c:a copy -movflags +faststart \
+            Surah_Al_Ankabut_29_45-59_2K_YouTube.mp4
+          ls -lh Surah_Al_Ankabut_29_45-59_2K_YouTube.mp4
+
+      - name: Upload final YouTube 2K master
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-2k-quran-master
+          path: Surah_Al_Ankabut_29_45-59_2K_YouTube.mp4
+          retention-days: 7
